@@ -13,11 +13,13 @@ from psnawp_api.models.group.group import Group
 
 from homeassistant.components.notify import (
     DOMAIN as NOTIFY_DOMAIN,
+    Attachment,
     NotifyEntity,
     NotifyEntityDescription,
+    NotifyEntityFeature,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -30,6 +32,7 @@ from .coordinator import (
 from .entity import PlaystationNetworkServiceEntity
 
 PARALLEL_UPDATES = 20
+MAX_IMAGE_SIZE = 1024**2  # 1 MiB
 
 
 class PlaystationNetworkNotify(StrEnum):
@@ -109,21 +112,54 @@ class PlaystationNetworkNotifyBaseEntity(PlaystationNetworkServiceEntity, Notify
     """Base class of PlayStation Network notify entity."""
 
     psn_group: Group | None = None
+    _attr_supported_features = NotifyEntityFeature.ATTACHMENTS
 
-    def _send_message(self, message: str) -> None:
+    def _send_message(
+        self, message: str, attachments: list[Attachment] | None = None
+    ) -> None:
         """Send message."""
         if TYPE_CHECKING:
             assert self.psn_group
+        if attachments:
+            # validate attachments before uploading to avoid incomplete messages
+            for attachment in attachments:
+                if attachment.mime_type not in ("image/png", "image/jpeg", "image/jpg"):
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="unsupported_media_type",
+                        translation_placeholders={
+                            **dict(self.translation_placeholders),
+                            "mime_type": attachment.mime_type,
+                            "media_content_id": attachment.media_content_id,
+                        },
+                    )
+                if attachment.path.stat().st_size > MAX_IMAGE_SIZE:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="max_file_size_exceeded",
+                        translation_placeholders={
+                            **dict(self.translation_placeholders),
+                            "media_content_id": attachment.media_content_id,
+                        },
+                    )
+
+            for attachment in attachments:
+                self.psn_group.send_image(attachment.path)
         self.psn_group.send_message(message)
 
     @override
     def send_message(
-        self, message: str, title: str | None = None, **kwargs: Any
+        self,
+        message: str,
+        title: str | None = None,
+        *,
+        attachments: list[Attachment] | None = None,
+        **kwargs: Any,
     ) -> None:
         """Send a message."""
 
         try:
-            self._send_message(message)
+            self._send_message(message, attachments)
         except PSNAWPNotFoundError as e:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -197,9 +233,11 @@ class PlaystationNetworkDirectMessageNotifyEntity(PlaystationNetworkNotifyBaseEn
         super().__init__(coordinator, self.entity_description)
 
     @override
-    def _send_message(self, message: str) -> None:
+    def _send_message(
+        self, message: str, attachments: list[Attachment] | None = None
+    ) -> None:
         if not self.psn_group:
             self.psn_group = self.coordinator.psn.psn.group(
                 users_list=[self.coordinator.psn.friends_list[self.account_id]]
             )
-        super()._send_message(message)
+        super()._send_message(message, attachments)

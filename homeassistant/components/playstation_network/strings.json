@@ -148,6 +148,9 @@
     "group_invalid": {
       "message": "Failed to send message to group {name}. The group is invalid or does not exist."
     },
+    "max_file_size_exceeded": {
+      "message": "Attachment {media_content_id} exceeds the maximum allowed size of 1 MiB."
+    },
     "not_ready": {
       "message": "Authentication to the PlayStation Network failed."
     },
@@ -156,6 +159,9 @@
     },
     "send_message_forbidden": {
       "message": "Failed to send message to {name}. You are not allowed to send messages to this group or friend."
+    },
+    "unsupported_media_type": {
+      "message": "Attachment {media_content_id} uses unsupported media type {mime_type}. Only PNG and JPEG images are supported."
     },
     "update_failed": {
       "message": "Data retrieval failed when trying to access the PlayStation Network."
